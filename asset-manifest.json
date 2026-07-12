@@ -1,0 +1,18 @@
+{
+  "files": {
+    "main.css": "/apex-nutrition/static/css/main.b69b0e51.css",
+    "main.js": "/apex-nutrition/static/js/main.7c2a3b1c.js",
+    "static/js/453.fd2f0c4a.chunk.js": "/apex-nutrition/static/js/453.fd2f0c4a.chunk.js",
+    "static/media/hero-bg.png": "/apex-nutrition/static/media/hero-bg.c551c8c2d96987f5db2d.png",
+    "static/media/product-lineup.png": "/apex-nutrition/static/media/product-lineup.cc0a7aa89a1fa23e14f3.png",
+    "static/media/hero-product.png": "/apex-nutrition/static/media/hero-product.0a8aab25925a8c797830.png",
+    "index.html": "/apex-nutrition/index.html",
+    "main.b69b0e51.css.map": "/apex-nutrition/static/css/main.b69b0e51.css.map",
+    "main.7c2a3b1c.js.map": "/apex-nutrition/static/js/main.7c2a3b1c.js.map",
+    "453.fd2f0c4a.chunk.js.map": "/apex-nutrition/static/js/453.fd2f0c4a.chunk.js.map"
+  },
+  "entrypoints": [
+    "static/css/main.b69b0e51.css",
+    "static/js/main.7c2a3b1c.js"
+  ]
+}
