@@ -1,0 +1,83 @@
+/* ============================================
+   DESIGN TOKENS — Apex Nutrition Brand
+   ============================================ */
+
+:root {
+  /* ---- Brand Colors ---- */
+  --color-primary:       hsl(43, 74%, 49%);   /* Gold */
+  --color-primary-light: hsl(43, 80%, 60%);
+  --color-primary-dark:  hsl(43, 74%, 38%);
+
+  --color-accent:        hsl(15, 85%, 55%);   /* Warm amber CTA */
+  --color-accent-hover:  hsl(15, 90%, 48%);
+
+  /* ---- Neutral Palette (dark-mode first) ---- */
+  --color-bg:            hsl(220, 20%, 6%);
+  --color-bg-elevated:   hsl(220, 18%, 10%);
+  --color-bg-card:       hsl(220, 16%, 13%);
+  --color-bg-glass:      hsla(220, 16%, 13%, 0.55);
+
+  --color-text:          hsl(0, 0%, 95%);
+  --color-text-muted:    hsl(220, 10%, 65%);
+  --color-text-subtle:   hsl(220, 8%, 48%);
+
+  --color-border:        hsl(220, 14%, 18%);
+  --color-border-light:  hsl(220, 14%, 24%);
+
+  /* ---- Typography ---- */
+  --font-display: 'Outfit', sans-serif;
+  --font-body:    'Inter', sans-serif;
+
+  --fs-hero:    clamp(2.8rem, 6vw, 5.2rem);
+  --fs-h1:      clamp(2rem, 4vw, 3.2rem);
+  --fs-h2:      clamp(1.6rem, 3vw, 2.4rem);
+  --fs-h3:      1.25rem;
+  --fs-body:    1rem;
+  --fs-small:   0.875rem;
+  --fs-xs:      0.75rem;
+
+  --fw-regular:   400;
+  --fw-medium:    500;
+  --fw-semibold:  600;
+  --fw-bold:      700;
+  --fw-extrabold: 800;
+
+  --lh-tight:   1.15;
+  --lh-normal:  1.6;
+
+  /* ---- Spacing ---- */
+  --space-xs:   0.25rem;
+  --space-sm:   0.5rem;
+  --space-md:   1rem;
+  --space-lg:   1.5rem;
+  --space-xl:   2.5rem;
+  --space-2xl:  4rem;
+  --space-3xl:  6rem;
+  --space-4xl:  8rem;
+
+  --section-padding: var(--space-4xl) var(--space-xl);
+
+  /* ---- Border Radius ---- */
+  --radius-sm:   0.375rem;
+  --radius-md:   0.625rem;
+  --radius-lg:   1rem;
+  --radius-xl:   1.5rem;
+  --radius-full: 9999px;
+
+  /* ---- Shadows ---- */
+  --shadow-sm:   0 1px 3px hsla(0, 0%, 0%, 0.25);
+  --shadow-md:   0 4px 12px hsla(0, 0%, 0%, 0.35);
+  --shadow-lg:   0 8px 32px hsla(0, 0%, 0%, 0.45);
+  --shadow-glow: 0 0 40px hsla(43, 74%, 49%, 0.15);
+
+  /* ---- Transitions ---- */
+  --ease-out:   cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast:   180ms;
+  --duration-normal: 300ms;
+  --duration-slow:   500ms;
+
+  /* ---- Layout ---- */
+  --max-width:  1200px;
+  --nav-height: 72px;
+}
