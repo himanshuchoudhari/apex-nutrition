@@ -85,6 +85,27 @@
   margin-top: var(--space-md);
 }
 
+.newsletter__input[aria-invalid='true'] {
+  border-color: hsl(0, 75%, 60%);
+}
+
+.newsletter__message {
+  font-size: var(--fs-small);
+  margin-top: var(--space-md);
+}
+
+.newsletter__message:empty {
+  display: none;
+}
+
+.newsletter__message--error {
+  color: hsl(0, 75%, 68%);
+}
+
+.newsletter__message--success {
+  color: var(--color-primary-light);
+}
+
 /* ---- Responsive ---- */
 @media (max-width: 480px) {
   .newsletter__card {
