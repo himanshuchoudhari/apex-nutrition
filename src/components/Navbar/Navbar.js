@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useCart } from '../../context/CartContext';
 import './Navbar.css';
 
 /**
@@ -20,6 +21,7 @@ const NAV_LINKS = [
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const { itemCount } = useCart();
 
   /* ---- scroll listener ---- */
   const handleScroll = useCallback(() => {
@@ -31,8 +33,20 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, [handleScroll]);
 
+  /* ---- close mobile menu on Escape ---- */
+  useEffect(() => {
+    if (!isMobileOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsMobileOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileOpen]);
+
   /* ---- close mobile menu on anchor click ---- */
   const closeMobile = () => setIsMobileOpen(false);
+
+  const cartLabel = `Shopping cart, ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`;
 
   return (
     <nav
@@ -63,21 +77,30 @@ const Navbar = () => {
 
         {/* Desktop CTA */}
         <div className="navbar__cta">
-          <button className="navbar__cart-btn" aria-label="Shopping cart">
-            🛒
-            <span className="navbar__cart-badge" aria-label="3 items in cart">3</span>
+          <button type="button" className="navbar__cart-btn" aria-label={cartLabel}>
+            <span aria-hidden="true">🛒</span>
+            {itemCount > 0 && (
+              <span className="navbar__cart-badge" aria-hidden="true" data-testid="cart-badge">
+                {itemCount > 99 ? '99+' : itemCount}
+              </span>
+            )}
           </button>
-          <a href="#products" className="btn btn-primary" style={{ padding: '0.65rem 1.4rem' }}>
+          <span className="sr-only" role="status">
+            {itemCount > 0 ? cartLabel : ''}
+          </span>
+          <a href="#products" className="btn btn-primary navbar__shop-btn">
             Shop Now
           </a>
         </div>
 
         {/* Hamburger Toggle */}
         <button
+          type="button"
           className={`navbar__hamburger ${isMobileOpen ? 'navbar__hamburger--open' : ''}`}
           onClick={() => setIsMobileOpen((prev) => !prev)}
           aria-label="Toggle navigation menu"
           aria-expanded={isMobileOpen}
+          aria-controls="mobile-menu"
         >
           <span />
           <span />
@@ -87,15 +110,15 @@ const Navbar = () => {
 
       {/* Mobile Menu Overlay */}
       <div
+        id="mobile-menu"
         className={`navbar__mobile-menu ${isMobileOpen ? 'navbar__mobile-menu--open' : ''}`}
-        role="menu"
+        hidden={!isMobileOpen}
       >
         {NAV_LINKS.map(({ label, href }) => (
           <a
             key={href}
             className="navbar__mobile-link"
             href={href}
-            role="menuitem"
             onClick={closeMobile}
           >
             {label}

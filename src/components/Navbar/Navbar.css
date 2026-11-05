@@ -39,6 +39,7 @@
   font-weight: var(--fw-extrabold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .navbar__logo-icon {
@@ -109,12 +110,17 @@
   color: var(--color-primary);
 }
 
+.navbar__shop-btn {
+  padding: 0.65rem 1.4rem;
+}
+
 .navbar__cart-badge {
   position: absolute;
   top: -6px;
   right: -8px;
-  width: 18px;
+  min-width: 18px;
   height: 18px;
+  padding: 0 4px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -191,11 +197,18 @@
 /* ---- Responsive ---- */
 @media (max-width: 768px) {
   .navbar__links,
-  .navbar__cta {
+  .navbar__shop-btn {
     display: none;
   }
 
   .navbar__hamburger {
     display: flex;
+  }
+}
+
+@media (max-width: 400px) {
+  .navbar__logo {
+    font-size: 1.1rem;
+    letter-spacing: 0.03em;
   }
 }

@@ -6,6 +6,7 @@ import Products from './components/Products';
 import Testimonials from './components/Testimonials';
 import Newsletter from './components/Newsletter';
 import Footer from './components/Footer';
+import { CartProvider } from './context/CartContext';
 
 /**
  * App
@@ -13,7 +14,7 @@ import Footer from './components/Footer';
  * Each section is a self-contained component with its own styles.
  */
 const App = () => (
-  <>
+  <CartProvider>
     <Navbar />
     <main>
       <Hero />
@@ -23,7 +24,7 @@ const App = () => (
       <Newsletter />
     </main>
     <Footer />
-  </>
+  </CartProvider>
 );
 
 export default App;
