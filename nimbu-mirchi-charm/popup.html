@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nimbu Mirchi Charm</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Nimbu Mirchi</h1>
+        <p class="tag">Nazar charm for your browser</p>
+      </div>
+      <label class="switch" title="Show the charm on pages">
+        <input type="checkbox" id="enabled" />
+        <span class="track"><span class="thumb"></span></span>
+      </label>
+    </header>
+
+    <div class="preview" id="preview">
+      <canvas id="previewCanvas" aria-label="Swinging nimbu mirchi preview"></canvas>
+      <span class="hint">Drag me!</span>
+    </div>
+
+    <main>
+      <div class="row">
+        <span class="label">Hang on</span>
+        <div class="seg" data-key="side">
+          <button data-value="left">Left</button>
+          <button data-value="center">Center</button>
+          <button data-value="right">Right</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <span class="label">Size</span>
+        <div class="seg" data-key="size">
+          <button data-value="small">S</button>
+          <button data-value="medium">M</button>
+          <button data-value="large">L</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <label class="label" for="threadLength">String</label>
+        <input type="range" id="threadLength" min="10" max="200" step="5" />
+        <output id="threadLengthOut"></output>
+      </div>
+
+      <div class="row">
+        <label class="label" for="chilies">Mirchi</label>
+        <input type="range" id="chilies" min="3" max="9" step="1" />
+        <output id="chiliesOut"></output>
+      </div>
+
+      <div class="row checks">
+        <label><input type="checkbox" id="breeze" /> Gentle breeze</label>
+        <label><input type="checkbox" id="nazarBead" /> Nazar bead 🧿</label>
+      </div>
+
+      <div class="row checks">
+        <label id="siteRow"><input type="checkbox" id="siteOff" /> Hide on <b id="siteName">this site</b></label>
+      </div>
+
+      <button class="swing" id="swing">Give it a swing 🍋🌶️</button>
+    </main>
+
+    <footer>Buri nazar wale, tera muh kaala!</footer>
+
+    <script src="charm.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
