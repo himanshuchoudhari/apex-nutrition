@@ -8,10 +8,21 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const root = path.join(__dirname, '..');
-const charmSrc = fs.readFileSync(path.join(root, 'charm.js'), 'utf8');
+const charmSrc = fs.readFileSync(path.join(root, 'charms.js'), 'utf8');
 
 function drawIcon(size) {
-  const { draw } = globalThis.NimbuMirchiCharm;
+  const { draw } = globalThis.CharmTypes;
+  const pin = (ctx, s) => {
+    const r = 4.5 * s;
+    const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
+    g.addColorStop(0, '#fff3c0');
+    g.addColorStop(0.45, '#d9a933');
+    g.addColorStop(1, '#7c5410');
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+  };
   const c = document.createElement('canvas');
   c.width = c.height = size;
   document.body.appendChild(c);
@@ -39,19 +50,20 @@ function drawIcon(size) {
 
   for (let i = 0; i < chilies; i++) {
     ctx.save();
-    ctx.translate(0, y * k);
-    draw.chili(ctx, chiliLen * k, chiliW * k, i % 2 ? 0.6 : -0.6, i / 3, 1.8 * k, !small);
+    ctx.translate(0, (y + chiliLen / 2) * k);
+    const seg = { len: chiliLen * k, width: chiliW / 1.8, curve: i % 2 ? 0.6 : -0.6, tint: i / 3 };
+    draw.chili(ctx, seg, 1.8 * k);
     ctx.restore();
     y += chiliLen + 2;
   }
   ctx.save();
   ctx.translate(0, (y + lemonLen / 2) * k);
-  draw.lemon(ctx, lemonLen * k, 42, 1.4 * k, !small);
+  draw.lemon(ctx, { len: lemonLen * k, seed: 42 }, 1.4 * k);
   ctx.restore();
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.translate(size / 2, 6 * k);
-  draw.pin(ctx, 0, 0, (small ? 1.6 : 1.4) * k);
+  pin(ctx, (small ? 1.6 : 1.4) * k);
   return c.toDataURL('image/png');
 }
 

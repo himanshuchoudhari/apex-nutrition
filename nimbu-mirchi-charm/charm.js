@@ -1,31 +1,43 @@
 /*
- * Nimbu Mirchi Nazar Charm — string physics + canvas rendering.
+ * Hanging charm — string physics + canvas rendering.
  *
  * Shared by the content script (charm hanging on every page) and the popup
- * (live preview). The charm is a Verlet rope pinned at the top: bare black
- * thread, seven green chillies threaded one below the other, a lemon at the
- * bottom and a little frayed tassel. Thread segments behave like string (they
- * resist stretching but go slack when pushed), while chillies and the lemon
- * are rigid sticks.
+ * (live preview and thumbnails). The charm is a Verlet rope pinned at the
+ * top. Thread segments behave like string (they resist stretching but go slack
+ * when pushed, or stretch like a bungee in elastic mode) while the pieces
+ * threaded on it (chillies, beads, bells…) are rigid sticks. What hangs on the
+ * string comes from the catalogue in charms.js.
+ *
+ * Extra physics, each only a few lines: gravity presets, wind levels with
+ * gusts, a twisting string that spins flat pieces round, bouncing off the
+ * window edges, per-piece air drag, and inertia when the browser window moves.
  */
 (function (root) {
   'use strict';
 
-  if (root.NimbuMirchiCharm) return;
+  if (root.HangingCharm) return;
+
+  const T = root.CharmTypes;
 
   const DEFAULTS = Object.freeze({
     enabled: true,
+    charm: 'nimbu-mirchi',
     side: 'right', // 'left' | 'center' | 'right'
     size: 'medium', // 'small' | 'medium' | 'large'
     threadLength: 40, // px of bare thread between the pin and the charm (at medium)
-    chilies: 7,
-    breeze: true,
+    count: 7, // pieces on charms that repeat (chillies, beads, flowers…)
+    wind: 'gentle', // 'off' | 'gentle' | 'windy'
+    gravity: 'earth', // 'moon' | 'earth' | 'jupiter'
+    elastic: false, // bungee string
+    spin: true, // string twists and turns flat pieces round
     nazarBead: false,
     disabledHosts: [],
   });
 
   const SIZE_SCALE = { small: 0.75, medium: 1, large: 1.3 };
-  const STRUCTURAL_KEYS = ['size', 'threadLength', 'chilies', 'nazarBead', 'side'];
+  const GRAVITY_SCALE = { moon: 0.3, earth: 1, jupiter: 2.2 };
+  const WIND_SCALE = { off: 0, gentle: 1, windy: 2.4 };
+  const STRUCTURAL_KEYS = ['charm', 'size', 'threadLength', 'count', 'nazarBead', 'side', 'elastic'];
 
   const GRAVITY = 1500; // px/s²
   const STEP = 1 / 120; // physics sub-step (s)
@@ -33,18 +45,12 @@
   const ITERATIONS = 12;
   const DAMPING = 0.997;
   const MAX_STEP_MOVE = 40; // px per sub-step, keeps things sane after big jumps
+  const ELASTIC_K = 0.06; // stiffness of thread in elastic mode (1 = plain string)
+  const ELASTIC_REACH = 1.8; // how far an elastic string can stretch
+  const BOUNCE = 0.45; // energy kept when hitting a window edge
+  const TWIST_PUSH = 0.00012; // sideways swing → twist
+  const TWIST_SPRING = 0.0004; // string untwisting back
   const ROPE_KINDS = { thread: true, gap: true, tassel: true };
-
-  function mulberry32(seed) {
-    let a = seed >>> 0;
-    return function () {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -58,164 +64,32 @@
     return Math.hypot(px - (a.x + dx * t), py - (a.y + dy * t));
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Drawing helpers (local coordinates, +y runs down the thread)        */
-  /* ------------------------------------------------------------------ */
-
-  function setShadow(ctx, s) {
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
-    ctx.shadowBlur = 5 * s;
-    ctx.shadowOffsetX = 2 * s;
-    ctx.shadowOffsetY = 3 * s;
+  /** Recipe builder handed to each charm's build(). Lengths are in px at scale 1. */
+  function builder(s) {
+    const specs = [];
+    const b = {
+      specs,
+      thread(len, o) {
+        specs.push(Object.assign({ kind: 'thread', mass: 0.15, wind: 0.3 }, o, { len: len * s }));
+        return b;
+      },
+      gap(len = 2.5, o) {
+        specs.push(Object.assign({ kind: 'gap', mass: 0.5, wind: 0.2 }, o, { len: len * s }));
+        return b;
+      },
+      item(draw, len, o = {}) {
+        specs.push(Object.assign({ kind: 'item', draw, mass: 1, wind: 1 }, o, { len: len * s, r: (o.r || len / 2) * s }));
+        return b;
+      },
+      tassel() {
+        specs.push({ kind: 'tassel', len: 6 * s, mass: 0.15, wind: 0.5 });
+        specs.push({ kind: 'tassel', len: 6 * s, mass: 0.08, wind: 0.5 });
+        return b;
+      },
+    };
+    return b;
   }
 
-  function clearShadow(ctx) {
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
-  }
-
-  /** Green chilli hanging from (0,0), stem up, tip pointing down to (≈0, len). */
-  function drawChili(ctx, len, width, curve, tint, s, shadow) {
-    const L = len * 0.97;
-    const hw = width / 2;
-    const N = 20;
-    const left = [];
-    const right = [];
-    for (let k = 0; k <= N; k++) {
-      const t = k / N;
-      const shoulder = t < 0.12 ? Math.sqrt(t / 0.12) : 1;
-      const half = hw * shoulder * Math.pow(1 - t, 0.7);
-      const cx = curve * hw * 1.7 * t * t;
-      left.push(cx - half, t * L);
-      right.push(cx + half, t * L);
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(left[0], left[1]);
-    for (let k = 2; k < left.length; k += 2) ctx.lineTo(left[k], left[k + 1]);
-    for (let k = right.length - 2; k >= 0; k -= 2) ctx.lineTo(right[k], right[k + 1]);
-    ctx.closePath();
-
-    const hue = 92 + tint * 18;
-    const g = ctx.createLinearGradient(-hw, 0, hw, 0);
-    g.addColorStop(0, `hsl(${hue}, 62%, 24%)`);
-    g.addColorStop(0.35, `hsl(${hue}, 64%, 40%)`);
-    g.addColorStop(0.6, `hsl(${hue}, 60%, 34%)`);
-    g.addColorStop(1, `hsl(${hue}, 66%, 20%)`);
-    ctx.fillStyle = g;
-    if (shadow) setShadow(ctx, s);
-    ctx.fill();
-    clearShadow(ctx);
-
-    // Glossy highlight along the body.
-    ctx.beginPath();
-    for (let k = 3; k <= 14; k++) {
-      const t = k / N;
-      const half = hw * Math.pow(1 - t, 0.7);
-      const x = curve * hw * 1.7 * t * t - half * 0.4;
-      if (k === 3) ctx.moveTo(x, t * L);
-      else ctx.lineTo(x, t * L);
-    }
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = Math.max(0.6, 0.9 * s);
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Calyx cap.
-    ctx.beginPath();
-    ctx.ellipse(0, 1.6 * s, hw * 1.08, 2.5 * s, 0, 0, Math.PI * 2);
-    ctx.fillStyle = `hsl(${hue - 12}, 45%, 24%)`;
-    ctx.fill();
-
-    // Little stalk curling up beside the thread.
-    ctx.beginPath();
-    ctx.moveTo(0, 0.5 * s);
-    ctx.quadraticCurveTo(-curve * 2.5 * s, -2.5 * s, -curve * 4 * s, -4.5 * s);
-    ctx.strokeStyle = `hsl(${hue - 25}, 40%, 38%)`;
-    ctx.lineWidth = Math.max(0.8, 1.5 * s);
-    ctx.lineCap = 'round';
-    ctx.stroke();
-  }
-
-  /** Lemon centred on (0,0), long axis along y (the thread pierces it lengthwise). */
-  function drawLemon(ctx, len, seed, s, shadow) {
-    const h = len / 2;
-    const w = len * 0.41;
-    const bh = h * 0.88;
-
-    const g = ctx.createRadialGradient(-w * 0.35, -h * 0.3, h * 0.05, 0, 0, h * 1.15);
-    g.addColorStop(0, '#fffbc4');
-    g.addColorStop(0.3, '#ffe74d');
-    g.addColorStop(0.72, '#f3c512');
-    g.addColorStop(1, '#c48d00');
-
-    // Body.
-    ctx.beginPath();
-    ctx.moveTo(0, -bh);
-    ctx.bezierCurveTo(w * 0.62, -bh, w, -bh * 0.55, w, 0);
-    ctx.bezierCurveTo(w, bh * 0.55, w * 0.62, bh, 0, bh);
-    ctx.bezierCurveTo(-w * 0.62, bh, -w, bh * 0.55, -w, 0);
-    ctx.bezierCurveTo(-w, -bh * 0.55, -w * 0.62, -bh, 0, -bh);
-    ctx.closePath();
-    ctx.fillStyle = g;
-    if (shadow) setShadow(ctx, s);
-    ctx.fill();
-    clearShadow(ctx);
-    ctx.strokeStyle = 'rgba(150, 100, 0, 0.35)';
-    ctx.lineWidth = Math.max(0.5, 0.8 * s);
-    ctx.stroke();
-
-    // Pointy nubs at both ends.
-    ctx.fillStyle = '#e9b80c';
-    for (const dir of [-1, 1]) {
-      ctx.beginPath();
-      ctx.ellipse(0, dir * h * 0.9, w * 0.2, h * 0.13, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Peel pores.
-    const rnd = mulberry32(seed);
-    ctx.fillStyle = 'rgba(165, 115, 0, 0.3)';
-    for (let i = 0; i < 28; i++) {
-      const a = rnd() * Math.PI * 2;
-      const r = Math.sqrt(rnd()) * 0.85;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * w * r, Math.sin(a) * bh * r, Math.max(0.35, 0.55 * s), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Shine.
-    ctx.beginPath();
-    ctx.ellipse(-w * 0.4, -h * 0.28, w * 0.17, h * 0.26, 0.25, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.fill();
-  }
-
-  /** Blue evil-eye (nazar) bead centred on (0,0). */
-  function drawNazar(ctx, r, s, shadow) {
-    const rings = [
-      [1, '#0d3f9e'],
-      [0.7, '#ffffff'],
-      [0.5, '#4fb3f2'],
-      [0.26, '#0b0b14'],
-    ];
-    rings.forEach(([k, color], i) => {
-      ctx.beginPath();
-      ctx.arc(0, 0, r * k, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      if (i === 0 && shadow) setShadow(ctx, s);
-      ctx.fill();
-      clearShadow(ctx);
-    });
-    ctx.beginPath();
-    ctx.arc(-r * 0.32, -r * 0.36, r * 0.17, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-    ctx.fill();
-  }
-
-  /** Brass pin the string hangs from. */
   function drawPin(ctx, x, y, s) {
     const r = 4.5 * s;
     const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
@@ -225,31 +99,29 @@
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = g;
-    setShadow(ctx, s);
+    T.shadowOn(ctx, s);
     ctx.fill();
-    clearShadow(ctx);
+    T.shadowOff(ctx);
   }
 
-  function drawKnot(ctx, x, y, s) {
+  function drawKnot(ctx, x, y, s, color) {
     ctx.beginPath();
     ctx.arc(x, y, Math.max(1, 1.9 * s), 0, Math.PI * 2);
-    ctx.fillStyle = '#121212';
+    ctx.fillStyle = color;
     ctx.fill();
   }
 
-  /* ------------------------------------------------------------------ */
-  /* The charm                                                          */
-  /* ------------------------------------------------------------------ */
-
-  class NimbuMirchiCharm {
+  class HangingCharm {
     /**
      * @param {HTMLCanvasElement} canvas  positioned (fixed/absolute) by the charm itself
      * @param {object} options            settings (see DEFAULTS) plus:
      *   viewWidth/viewHeight  size of the area the charm lives in
      *   forceSide             override `side` (popup preview hangs it in the middle)
-     *   scaleMultiplier       extra scale factor (popup preview is smaller)
+     *   scaleMultiplier       extra scale factor
      *   maxHeight             shrink the charm so it fits this height
-     *   reducedMotion         calmer breeze, no random gusts
+     *   initialSwing          starting tilt in radians (default 0.3)
+     *   reducedMotion         calmer wind, no random gusts
+     *   trackWindow           swing when the browser window is dragged around
      */
     constructor(canvas, options = {}) {
       this.canvas = canvas;
@@ -268,44 +140,51 @@
       this.last = 0;
       this.gust = 0;
       this.nextGust = 4 + Math.random() * 6;
+      this.twist = 0;
+      this.twistV = 0;
       this.maxSpeed = 0;
       this.sleepFrames = 0;
       this.active = false;
       this.running = false;
       this.raf = 0;
       this.grabbed = null;
-      this.pointer = { x: -1e4, y: -1e4, t: 0 };
+      this.pointer = { x: -1e4, y: -1e4 };
       this._tick = this._tick.bind(this);
-      this.build(0.3);
+      this.build(options.initialSwing == null ? 0.3 : options.initialSwing);
     }
 
     /* ---------- construction ---------- */
 
-    get scale() {
+    get type() {
+      return T.types[this.opts.charm] || T.types[T.order[0]];
+    }
+
+    _specs(s) {
+      const type = this.type;
+      const b = builder(s);
+      const tl = Math.max(4, this.opts.threadLength);
+      const n = Math.max(2, Math.round(tl / 9));
+      for (let i = 0; i < n; i++) b.thread(tl / n);
+      if (this.opts.nazarBead && !type.hasNazar) {
+        b.item('nazar', 15, { mass: 0.6, wind: 0.6 });
+        b.thread(5, { mass: 0.2 });
+      }
+      b.thread(3, { mass: 0.5, knot: true });
+      type.build(b, clamp(Math.round(this.opts.count) || 7, 1, 12), T.rng(1947));
+      return b.specs;
+    }
+
+    _fitScale() {
       let s = (SIZE_SCALE[this.opts.size] || 1) * (this.opts.scaleMultiplier || 1);
       if (this.opts.maxHeight) {
-        const unit = this._lengthAtScale(1) + 34; // + pin and tassel margin
-        s = Math.min(s, this.opts.maxHeight / unit);
+        const len = this._specs(1).reduce((t, x) => t + x.len, 0) + 34; // + pin and tassel margin
+        s = Math.min(s, this.opts.maxHeight / len);
       }
       return s;
     }
 
-    _lengthAtScale(s) {
-      const n = clamp(Math.round(this.opts.chilies) || 7, 1, 12);
-      return (
-        this.opts.threadLength * s +
-        (this.opts.nazarBead ? 20 * s : 0) +
-        3 * s +
-        n * 42 * s +
-        (n - 1) * 2.5 * s +
-        3 * s +
-        46 * s +
-        12 * s
-      );
-    }
-
     anchor() {
-      const s = this.scale;
+      const s = this.s;
       const side = this.opts.forceSide || this.opts.side;
       const inset = clamp(this.opts.anchorInset || 90, 30 * s, Math.max(30 * s, this.viewW / 2));
       let x = this.viewW / 2;
@@ -316,42 +195,12 @@
 
     /** (Re)build the rope hanging straight down, tilted by `swingAngle` radians. */
     build(swingAngle = 0) {
-      const s = this.scale;
-      const rnd = mulberry32(1947);
-      const specs = [];
-      const threadLen = Math.max(4, this.opts.threadLength * s);
-      const nThread = Math.max(2, Math.round(threadLen / (9 * s)));
-      for (let i = 0; i < nThread; i++) {
-        specs.push({ kind: 'thread', len: threadLen / nThread, mass: 0.15, wind: 0.3 });
-      }
-      if (this.opts.nazarBead) {
-        specs.push({ kind: 'bead', len: 15 * s, mass: 0.6, wind: 0.6 });
-        specs.push({ kind: 'thread', len: 5 * s, mass: 0.2, wind: 0.3 });
-      }
-      specs.push({ kind: 'thread', len: 3 * s, mass: 0.5, wind: 0.3, knot: true });
-      const n = clamp(Math.round(this.opts.chilies) || 7, 1, 12);
-      for (let i = 0; i < n; i++) {
-        if (i > 0) specs.push({ kind: 'gap', len: 2.5 * s, mass: 0.5, wind: 0.2 });
-        specs.push({
-          kind: 'chili',
-          len: (38 + rnd() * 8) * s,
-          mass: 0.8,
-          wind: 1,
-          curve: (rnd() < 0.5 ? -1 : 1) * (0.35 + rnd() * 0.8),
-          tint: rnd(),
-          width: (9.5 + rnd() * 2.5) * s,
-          tilt: (i % 2 ? 1 : -1) * (0.08 + rnd() * 0.12),
-        });
-      }
-      specs.push({ kind: 'thread', len: 3 * s, mass: 0.8, wind: 0.3 });
-      specs.push({ kind: 'lemon', len: 46 * s, mass: 3.5, wind: 1.6, seed: 42 });
-      specs.push({ kind: 'tassel', len: 6 * s, mass: 0.15, wind: 0.5 });
-      specs.push({ kind: 'tassel', len: 6 * s, mass: 0.08, wind: 0.5 });
-
+      this.s = this._fitScale();
+      const specs = this._specs(this.s);
       const a = this.anchor();
       const sin = Math.sin(swingAngle);
       const cos = Math.cos(swingAngle);
-      const pts = [{ x: a.x, y: a.y, px: a.x, py: a.y, w: 0, wind: 0 }];
+      const pts = [{ x: a.x, y: a.y, px: a.x, py: a.y, w: 0, wind: 0, drag: 0, r: 0 }];
       let depth = 0;
       this.depths = [0];
       for (const spec of specs) {
@@ -359,29 +208,38 @@
         this.depths.push(depth);
         const x = a.x + sin * depth;
         const y = a.y + cos * depth;
-        pts.push({ x, y, px: x, py: y, w: 1 / spec.mass, wind: spec.wind });
+        pts.push({ x, y, px: x, py: y, w: 1 / spec.mass, wind: spec.wind, drag: spec.drag || 0, r: 0 });
       }
       this.points = pts;
-      this.segs = specs.map((spec, i) => Object.assign({ a: i, b: i + 1, rope: !!ROPE_KINDS[spec.kind] }, spec));
+      this.totalLength = depth;
+      this.segs = specs.map((spec, i) =>
+        Object.assign({ a: i, b: i + 1, rope: !!ROPE_KINDS[spec.kind], depth: (this.depths[i] + this.depths[i + 1]) / 2 / depth }, spec)
+      );
 
-      // Bending resistance so the threaded chillies don't fold onto each other.
+      // Collision radius for the walls, and the piece that drives the twist.
+      this.maxR = 0;
+      this.lastItem = pts.length - 1;
+      for (const seg of this.segs) {
+        if (seg.kind !== 'item') continue;
+        pts[seg.a].r = Math.max(pts[seg.a].r, seg.r * 0.7);
+        pts[seg.b].r = Math.max(pts[seg.b].r, seg.r * 0.7);
+        this.maxR = Math.max(this.maxR, seg.r);
+        this.lastItem = seg.b;
+      }
+
+      // Bending resistance so threaded pieces don't fold onto each other.
       this.bends = [];
       for (let i = 0; i < this.segs.length - 1; i++) {
         const s1 = this.segs[i];
         const s2 = this.segs[i + 1];
-        const stiff1 = !ROPE_KINDS[s1.kind] || s1.kind === 'gap';
-        const stiff2 = !ROPE_KINDS[s2.kind] || s2.kind === 'gap';
+        const stiff1 = s1.kind === 'item' || s1.kind === 'gap';
+        const stiff2 = s2.kind === 'item' || s2.kind === 'gap';
         if (!stiff1 && !stiff2) continue;
         const both = stiff1 && stiff2;
-        this.bends.push({
-          a: s1.a,
-          c: s2.b,
-          min: (s1.len + s2.len) * (both ? 0.93 : 0.8),
-          k: both ? 0.35 : 0.12,
-        });
+        this.bends.push({ a: s1.a, c: s2.b, min: (s1.len + s2.len) * (both ? 0.93 : 0.8), k: both ? 0.35 : 0.12 });
       }
 
-      this.totalLength = depth;
+      this.twist = this.twistV = 0;
       this.grabbed = null;
       this._layoutRegion();
     }
@@ -396,9 +254,8 @@
     }
 
     _layoutRegion() {
-      const s = this.scale;
       const a = this.anchor();
-      const reach = this.totalLength + 30 * s;
+      const reach = this.totalLength * (this.opts.elastic ? ELASTIC_REACH : 1) + this.maxR + 30 * this.s;
       const x0 = Math.floor(clamp(a.x - reach, 0, this.viewW));
       const x1 = Math.ceil(clamp(a.x + reach, 0, this.viewW));
       const y1 = Math.ceil(clamp(a.y + reach, 0, this.viewH));
@@ -447,6 +304,7 @@
 
     _tick(now) {
       if (!this.running) return;
+      if (this.opts.trackWindow) this._followWindow();
       const dt = Math.min((now - this.last) / 1000, 0.05);
       this.last = now;
       this.acc += dt;
@@ -459,8 +317,9 @@
       if (steps === MAX_STEPS_PER_FRAME) this.acc = 0;
       this.render();
 
-      // Fall asleep when nothing is moving and no breeze will move it.
-      const calm = !this.opts.breeze && !this.grabbed && this.gust === 0 && this.maxSpeed < 0.01;
+      // Fall asleep when nothing is moving and no wind will move it.
+      const calm =
+        !WIND_SCALE[this.opts.wind] && !this.grabbed && this.gust === 0 && this.maxSpeed < 0.01 && Math.abs(this.twistV) < 1e-4;
       if (calm && ++this.sleepFrames > 60) {
         this.running = false;
         return;
@@ -469,22 +328,31 @@
       this.raf = requestAnimationFrame(this._tick);
     }
 
+    /** Dragging the browser window around leaves the charm behind for a moment. */
+    _followWindow() {
+      const sx = root.screenX;
+      const sy = root.screenY;
+      if (this._sx !== undefined && (sx !== this._sx || sy !== this._sy)) {
+        this.shift(clamp(this._sx - sx, -80, 80), clamp(this._sy - sy, -80, 80));
+      }
+      this._sx = sx;
+      this._sy = sy;
+    }
+
     /* ---------- physics ---------- */
 
     windAt(t) {
-      let w = 0;
-      if (this.opts.breeze) {
-        const amp = this.opts.reducedMotion ? 35 : 90;
-        w += (Math.sin(t * 0.53) * 0.9 + Math.sin(t * 1.37 + 1.1) * 0.45 + Math.sin(t * 2.9 + 0.4) * 0.2) * amp;
-      }
-      return w + this.gust;
+      const k = WIND_SCALE[this.opts.wind] ?? 1;
+      const amp = (this.opts.reducedMotion ? 35 : 90) * k;
+      return (Math.sin(t * 0.53) * 0.9 + Math.sin(t * 1.37 + 1.1) * 0.45 + Math.sin(t * 2.9 + 0.4) * 0.2) * amp + this.gust;
     }
 
     step(dt) {
       this.time += dt;
-      if (this.opts.breeze && !this.opts.reducedMotion && this.time > this.nextGust) {
-        this.gust += (Math.random() < 0.5 ? -1 : 1) * (150 + Math.random() * 250);
-        this.nextGust = this.time + 6 + Math.random() * 10;
+      const windK = WIND_SCALE[this.opts.wind] ?? 1;
+      if (windK && !this.opts.reducedMotion && this.time > this.nextGust) {
+        this.gust += (Math.random() < 0.5 ? -1 : 1) * (150 + Math.random() * 250) * windK;
+        this.nextGust = this.time + (6 + Math.random() * 10) / windK;
       }
       this.gust *= 0.992;
       if (Math.abs(this.gust) < 1) this.gust = 0;
@@ -495,6 +363,7 @@
       pin.x = pin.px = anchor.x;
       pin.y = pin.py = anchor.y;
 
+      const g = GRAVITY * (GRAVITY_SCALE[this.opts.gravity] || 1);
       const wind = this.windAt(this.time);
       const dt2 = dt * dt;
       const grabbed = this.grabbed;
@@ -506,7 +375,7 @@
           // Follow the pointer, but the string can only reach so far from the pin.
           let tx = this.pointer.x + grabbed.ox;
           let ty = this.pointer.y + grabbed.oy;
-          const reach = this.depths[i];
+          const reach = this.depths[i] * (this.opts.elastic ? ELASTIC_REACH : 1);
           const d = Math.hypot(tx - anchor.x, ty - anchor.y);
           if (d > reach) {
             tx = anchor.x + ((tx - anchor.x) * reach) / d;
@@ -518,8 +387,9 @@
           p.y = ty;
           continue;
         }
-        let vx = (p.x - p.px) * DAMPING;
-        let vy = (p.y - p.py) * DAMPING;
+        const damp = DAMPING - p.drag; // feathers and leaves feel more air
+        let vx = (p.x - p.px) * damp;
+        let vy = (p.y - p.py) * damp;
         const speed = Math.hypot(vx, vy);
         if (speed > MAX_STEP_MOVE) {
           vx *= MAX_STEP_MOVE / speed;
@@ -529,24 +399,53 @@
         p.px = p.x;
         p.py = p.y;
         p.x += vx + wind * p.wind * dt2;
-        p.y += vy + GRAVITY * dt2;
+        p.y += vy + g * dt2;
       }
       this.maxSpeed = maxSpeed;
 
+      const threadK = this.opts.elastic ? ELASTIC_K : 1;
+      for (let it = 0; it < ITERATIONS; it++) {
+        for (const seg of this.segs) {
+          this._solve(seg.a, seg.b, seg.len, seg.rope ? 1 : 0, seg.kind === 'thread' ? threadK : 1);
+        }
+        for (const bend of this.bends) this._solve(bend.a, bend.c, bend.min, -1, bend.k);
+      }
+
+      // Bounce off the window edges (pieces stay fully on screen).
       const W = this.viewW;
       const H = this.viewH;
-      for (let it = 0; it < ITERATIONS; it++) {
-        for (const seg of this.segs) this._solve(seg.a, seg.b, seg.len, seg.rope ? 1 : 0, 1);
-        for (const bend of this.bends) this._solve(bend.a, bend.c, bend.min, -1, bend.k);
-        for (let i = 1; i < pts.length; i++) {
-          const p = pts[i];
-          if (p.x < 2) p.x = 2;
-          else if (p.x > W - 2) p.x = W - 2;
-          if (p.y > H - 2) {
-            p.y = H - 2;
-            p.px = p.x - (p.x - p.px) * 0.6; // floor friction
-          } else if (p.y < 2) p.y = 2;
+      for (let i = 1; i < pts.length; i++) {
+        if (grabbed && grabbed.i === i) continue;
+        const p = pts[i];
+        const lo = p.r + 1;
+        const hi = W - p.r - 1;
+        if (lo < hi) {
+          if (p.x < lo) {
+            const vx = p.x - p.px;
+            p.x = lo;
+            p.px = lo + vx * BOUNCE;
+          } else if (p.x > hi) {
+            const vx = p.x - p.px;
+            p.x = hi;
+            p.px = hi + vx * BOUNCE;
+          }
         }
+        const floor = H - p.r - 1;
+        if (p.y > floor) {
+          const vy = p.y - p.py;
+          p.y = floor;
+          p.py = floor + vy * BOUNCE;
+          p.px = p.x - (p.x - p.px) * 0.7; // floor friction
+        } else if (p.y < 2) p.y = 2;
+      }
+
+      // Twist: swinging sideways winds the string up, and it unwinds again.
+      if (this.opts.spin) {
+        const p = pts[this.lastItem];
+        this.twistV = (this.twistV + (p.x - p.px) * TWIST_PUSH - this.twist * TWIST_SPRING) * 0.993;
+        this.twist += this.twistV;
+      } else {
+        this.twist = this.twistV = 0;
       }
     }
 
@@ -575,14 +474,12 @@
 
     /** Index of the segment under (x, y) in view coordinates, or -1. */
     hitTest(x, y) {
-      const s = this.scale;
-      const pad = { thread: 6, gap: 9, tassel: 7, chili: 10, bead: 10, lemon: 20 };
       let best = -1;
       let bestD = Infinity;
       for (let i = 0; i < this.segs.length; i++) {
         const seg = this.segs[i];
         const d = distToSegment(x, y, this.points[seg.a], this.points[seg.b]);
-        const limit = (pad[seg.kind] || 6) * Math.max(s, 0.6);
+        const limit = seg.kind === 'item' ? seg.r + 3 * this.s : 6 * Math.max(this.s, 0.6);
         if (d <= limit && d < bestD) {
           bestD = d;
           best = i;
@@ -626,7 +523,7 @@
         this.wake();
         return;
       }
-      const r = 24 * this.scale;
+      const r = 24 * this.s;
       let touched = false;
       for (let i = 1; i < this.points.length; i++) {
         const p = this.points[i];
@@ -656,9 +553,23 @@
       this.wake();
     }
 
-    /** A good shove, for the popup's "swing it" button. */
+    /** Move everything (but not its velocity) — the pin stays put, so the string swings. */
+    shift(dx, dy) {
+      for (let i = 1; i < this.points.length; i++) {
+        const p = this.points[i];
+        p.x += dx;
+        p.px += dx;
+        p.y += dy;
+        p.py += dy;
+      }
+      this.wake();
+    }
+
+    /** A good shove (and a spin), for the popup's "swing it" button. */
     swing() {
-      this.gust += (Math.random() < 0.5 ? -1 : 1) * 900;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      this.gust += dir * 900;
+      if (this.opts.spin) this.twistV += dir * 0.06;
       this.wake();
     }
 
@@ -667,13 +578,14 @@
     render() {
       const ctx = this.ctx;
       const r = this.region;
-      const s = this.scale;
+      const s = this.s;
       const pts = this.points;
+      const color = this.type.thread;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, r.w, r.h);
       ctx.translate(-r.x, -r.y);
 
-      // Thread: one smooth curve through every point (it runs through the items).
+      // Thread: one smooth curve through every point (it runs through the pieces).
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length - 1; i++) {
@@ -683,49 +595,56 @@
       }
       const end = pts[pts.length - 1];
       ctx.lineTo(end.x, end.y);
-      ctx.strokeStyle = '#161616';
+      ctx.strokeStyle = color;
       ctx.lineWidth = Math.max(0.8, 1.3 * s);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.stroke();
 
       // Frayed tassel end.
-      const prev = pts[pts.length - 2];
-      const ang = Math.atan2(end.y - prev.y, end.x - prev.x);
-      ctx.lineWidth = Math.max(0.5, 0.8 * s);
-      for (const off of [-0.45, 0, 0.45]) {
-        ctx.beginPath();
-        ctx.moveTo(end.x, end.y);
-        ctx.lineTo(end.x + Math.cos(ang + off) * 5 * s, end.y + Math.sin(ang + off) * 5 * s);
-        ctx.stroke();
+      if (this.segs[this.segs.length - 1].kind === 'tassel') {
+        const prev = pts[pts.length - 2];
+        const ang = Math.atan2(end.y - prev.y, end.x - prev.x);
+        ctx.lineWidth = Math.max(0.5, 0.8 * s);
+        for (const off of [-0.45, 0, 0.45]) {
+          ctx.beginPath();
+          ctx.moveTo(end.x, end.y);
+          ctx.lineTo(end.x + Math.cos(ang + off) * 5 * s, end.y + Math.sin(ang + off) * 5 * s);
+          ctx.stroke();
+        }
       }
 
+      const env = { time: this.time, twist: 0, back: false, down: 0 };
       for (const seg of this.segs) {
         const a = pts[seg.a];
         const b = pts[seg.b];
-        if (seg.knot) drawKnot(ctx, a.x, a.y, s);
-        if (seg.kind !== 'chili' && seg.kind !== 'lemon' && seg.kind !== 'bead') continue;
-        const angle = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2;
+        if (seg.knot) drawKnot(ctx, a.x, a.y, s, color);
+        if (seg.kind !== 'item') continue;
+        const angle = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2 + (seg.tilt || 0);
+        const twist = this.twist * (0.5 + 0.5 * seg.depth) + (seg.phase || 0);
+        const minWidth = T.flat[seg.draw];
         ctx.save();
-        if (seg.kind === 'chili') {
-          ctx.translate(a.x, a.y);
-          ctx.rotate(angle + seg.tilt);
-          drawChili(ctx, seg.len, seg.width, seg.curve, seg.tint, s, true);
-        } else {
-          ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
-          ctx.rotate(angle);
-          if (seg.kind === 'lemon') drawLemon(ctx, seg.len, seg.seed, s, true);
-          else drawNazar(ctx, seg.len / 2, s, true);
+        ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+        ctx.rotate(angle);
+        env.twist = twist;
+        env.down = -angle;
+        env.back = false;
+        if (minWidth !== undefined && this.opts.spin) {
+          let sx = Math.cos(twist);
+          env.back = sx < 0;
+          if (Math.abs(sx) < minWidth) sx = env.back ? -minWidth : minWidth;
+          ctx.scale(sx, 1);
         }
+        T.draw[seg.draw](ctx, seg, s, env);
         ctx.restore();
-        if (seg.kind === 'lemon') drawKnot(ctx, b.x, b.y, s);
+        if (seg.knotAfter) drawKnot(ctx, b.x, b.y, s, color);
       }
 
       drawPin(ctx, pts[0].x, pts[0].y, s);
     }
   }
 
-  NimbuMirchiCharm.DEFAULTS = DEFAULTS;
-  NimbuMirchiCharm.draw = { chili: drawChili, lemon: drawLemon, nazar: drawNazar, pin: drawPin, knot: drawKnot };
-  root.NimbuMirchiCharm = NimbuMirchiCharm;
+  HangingCharm.DEFAULTS = DEFAULTS;
+  HangingCharm.types = T;
+  root.HangingCharm = HangingCharm;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

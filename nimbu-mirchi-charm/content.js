@@ -1,9 +1,9 @@
 /*
- * Hangs the nimbu mirchi charm from the top of every page.
+ * Hangs the chosen charm (nimbu mirchi by default) from the top of every page.
  *
  * The canvas lives in a closed shadow root so page CSS can't touch it, and it
  * ignores the mouse (pointer-events: none) except while the cursor is right
- * over the thread, chillies or lemon — then it can be grabbed and flung.
+ * over the charm — then it can be grabbed and flung.
  */
 (() => {
   'use strict';
@@ -11,7 +11,7 @@
   if (window.top !== window || globalThis.__nimbuMirchiLoaded) return;
   globalThis.__nimbuMirchiLoaded = true;
 
-  const Charm = globalThis.NimbuMirchiCharm;
+  const Charm = globalThis.HangingCharm;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let settings = Object.assign({}, Charm.DEFAULTS);
@@ -85,6 +85,7 @@
         viewWidth: window.innerWidth,
         viewHeight: window.innerHeight,
         reducedMotion: reducedMotion.matches,
+        trackWindow: true,
       })
     );
 

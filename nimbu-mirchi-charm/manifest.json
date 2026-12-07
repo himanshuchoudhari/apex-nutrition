@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Nimbu Mirchi Nazar Charm",
   "short_name": "Nimbu Mirchi",
-  "version": "1.0.0",
-  "description": "Hangs a swinging nimbu-mirchi (lemon & chilli) nazar charm on every page. It sways in the breeze, jiggles when you scroll, and you can grab and fling it.",
+  "version": "1.1.0",
+  "description": "Hang a swinging lucky charm on every page: nimbu mirchi, nazar beads, genda phool, ghungroo, hawai chappal, fuzzy dice, disco ball, rubber duck and more. Real string physics: grab it, fling it, watch it spin.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -18,11 +18,19 @@
       "32": "icons/icon32.png"
     }
   },
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["charm.js", "content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "charms.js",
+        "charm.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]
