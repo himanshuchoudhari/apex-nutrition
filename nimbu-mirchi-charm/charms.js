@@ -10,8 +10,6 @@
 (function (root) {
   'use strict';
 
-  if (root.CharmTypes) return;
-
   const TAU = Math.PI * 2;
 
   function rng(seed) {

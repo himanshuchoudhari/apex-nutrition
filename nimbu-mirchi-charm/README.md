@@ -53,9 +53,11 @@ Pin the extension from the puzzle-piece menu so the settings popup is one click 
 
 - **`charms.js`** is the catalogue. Each charm is a short recipe that strings pieces onto the thread, plus a canvas drawing for each piece. To add a charm, add one entry to `types` (and a drawing if it needs a new piece).
 - **`charm.js`** is the engine. The charm is a Verlet rope: thread segments resist stretching but go slack when pushed, pieces are rigid sticks, and light bending constraints keep them from folding. Everything is drawn on one `<canvas>`, so there are no image assets.
-- **`content.js`** mounts the canvas in a closed shadow root at the maximum z-index. The canvas ignores the mouse (`pointer-events: none`) unless the cursor is right over the charm, so it never blocks clicks on the page. The canvas only covers the area the charm can reach, and the animation goes to sleep once the charm is still and the wind is off.
+- **`content.js`** mounts the canvas in a closed shadow root inside a popover shown in the browser's **top layer**. That keeps it pinned to the window on every site, even where the page's own CSS (a `transform` or `filter` on the page, or z-index wars) would make an ordinary fixed element scroll away or hide behind content. If a single-page app deletes it, it's put back immediately. It shows up already at rest on each new page, so it looks like the same charm stayed hanging there. The canvas ignores the mouse (`pointer-events: none`) unless the cursor is right over the charm, so it never blocks clicks on the page. The canvas only covers the area the charm can reach, and the animation goes to sleep once the charm is still and the wind is off.
+- **`background.js`** hangs the charm on tabs that were already open when the extension was installed or updated. Chrome doesn't do that by itself, so without it you'd have to refresh each tab.
 - If your system asks for reduced motion (`prefers-reduced-motion`), the wind is calmer and random gusts are off.
-- The only permission it asks for is `storage`.
+- Permissions: `storage` for settings, plus `scripting` and access to all sites so the charm can appear on tabs that were already open. The content script already runs on every site, so Chrome's install warning is the same either way.
+- It can't appear on Chrome's own pages (`chrome://…`, the New Tab page, the Chrome Web Store) or the built-in PDF viewer. Chrome doesn't let any extension draw there.
 
 ## Regenerating the icons
 

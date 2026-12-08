@@ -15,8 +15,6 @@
 (function (root) {
   'use strict';
 
-  if (root.HangingCharm) return;
-
   const T = root.CharmTypes;
 
   const DEFAULTS = Object.freeze({
